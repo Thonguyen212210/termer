@@ -1,33 +1,44 @@
 # Termer
 
-A terminal for working on VPSes over SSH and for running several coding agents side by side
-(Claude Code, Antigravity `agy`, any CLI or API agent), with each subagent in its own pane.
+A macOS terminal for working on VPSes over SSH and for running several coding agents side by side
+(Claude Code, Antigravity `agy`, any CLI or API agent). Every agent, and every subagent it starts,
+gets its own visible pane.
+
+![Termer with a shell pane and an agy pane, each showing the background image](docs/panes.png)
+
+## Highlights
+
+- **Split panes** for local shells, SSH shells and agents, with drag-to-dock and layout presets.
+- **Multi-agent work**: agents open subagents in new panes with `agt spawn`, and supervise them
+  with `agt wait`, `agt read` and `agt send`. `/team <task>` splits a task across a team.
+- **Live status** read from each pane's screen: working, ready or needs input. The border shows
+  it at a glance, and port lights next to the name flicker with traffic.
+- **SSH that holds up**: one shared connection per host, auto-reconnect, and tmux on the host so
+  agents keep running when the network drops.
+- **Quota** for every Claude account, plus any agent that reports with `agt quota`.
+- **Night mode** for unattended work, with a log of every decision for the morning.
+- **Folder sync** between the Mac and a host with rsync.
+- **Appearance**: background color, text color and a background image in every pane.
+
+## Install
+
+Requirements: a Mac with Apple Silicon. Install the agents you want to run (`claude`, `agy`, …)
+yourself; Termer runs them.
+
+Build the DMG (see [Build the app](#build-the-app)), open it and drag **Termer** to Applications.
+The app is not notarized, so macOS blocks the first launch: open **System Settings → Privacy &
+Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Termer.app`.
+
+On first launch Termer installs its helpers into `~/.agentterm/bin`, adds a `SessionStart` hook to
+each Claude account's `settings.json` (and to `~/.gemini/config/hooks.json` when agy is set up),
+and installs the `/nightmode` and `/team` commands for Claude.
+
+To run from source:
 
 ```
 npm install      # also rebuilds node-pty for Electron
 npm start
 ```
-
-## Build the app
-
-```
-npm run icon     # renders build/icon.svg -> build/icon.png + build/icon.icns
-npm run dist     # dist/mac-arm64/Termer.app + dist/Termer-<version>-arm64.dmg
-codesign --force --deep --sign - --identifier io.thonguyen.termer dist/mac-arm64/Termer.app
-npx electron-builder --prepackaged dist/mac-arm64/Termer.app --mac dmg --arm64   # DMG from the signed app
-```
-
-If the project sits in an iCloud-synced folder (Documents, Desktop), codesign fails with "resource
-fork, Finder information, or similar detritus not allowed". Copy the app out first and sign that copy:
-`ditto --noextattr dist/mac-arm64/Termer.app "$TMPDIR/Termer.app"`, then run the last two commands on it.
-
-There is no Apple Developer certificate, so the app is ad-hoc signed and not notarized. That is
-enough on the machine that built it. On another Mac (Apple Silicon only), the first launch is
-blocked: open **System Settings → Privacy & Security** and click **Open Anyway**, or run
-`xattr -dr com.apple.quarantine /Applications/Termer.app`.
-
-App data stays in `~/.agentterm` and the helper stays `agt`. These names are shared with the helpers
-already installed on your hosts.
 
 ## Concepts
 
@@ -54,10 +65,6 @@ already installed on your hosts.
   command. agy typed into a shell, also over ssh, counts as agy. An agy pane started by a Claude
   agent fades between blue and orange. When an agent needs input, the border blinks yellow: two
   quick flashes, then a pause.
-- **Appearance**: open **Settings** with ⌘, (or ⚙ next to Quota). Pick the background and text
-  colors, or **Default** to follow the system light/dark theme. Choose one background image and
-  every pane shows it whole behind its own terminal; sliders set its strength and blur. Changes
-  preview live; Cancel puts the old look back. The image is copied into `~/.agentterm` (HEIC wallpapers are converted to JPEG).
 - **Port lights**: three small lights next to each pane's name, like a switch port in a rack.
   **LNK** is the connection: green when up, blinking amber while it starts, red when ssh dropped,
   dark once the process exited. **RX** (green) flickers with output from the pane and **TX** (amber)
@@ -71,6 +78,19 @@ already installed on your hosts.
 - **Copy**: select with the mouse and press ⌘C. In TUIs that capture the mouse, such as Claude Code,
   hold ⌥ while you drag. Copies made inside remote tmux or by Claude Code over SSH reach the Mac
   clipboard through OSC 52. Termer never lets a remote program read the clipboard.
+
+## Appearance
+
+Open **Settings** with ⌘, (or ⚙ next to Quota).
+
+<img src="docs/settings.png" alt="Settings with the Appearance section" width="420">
+
+- **Background** and **Text** set the terminal colors. **Default** follows the system light/dark theme.
+- **Background image**: choose one image and every pane shows it whole behind its own terminal.
+  **Image strength** and **Image blur** tune it so the text stays readable.
+- Changes show as you make them; **Cancel** puts the old look back.
+- The image is copied into `~/.agentterm`, so moving the original is fine. HEIC wallpapers are
+  converted to JPEG.
 
 ## Folder sync
 
@@ -196,6 +216,27 @@ Edit them in **Settings** (⚙ next to Quota). Each profile has these fields:
 | ⌘B | toggle sidebar |
 | ⌘= / ⌘- | font size |
 | ⌘K | clear pane |
+
+## Build the app
+
+```
+npm run icon     # renders build/icon.svg -> build/icon.png + build/icon.icns
+npm run dist     # dist/mac-arm64/Termer.app + dist/Termer-<version>-arm64.dmg
+codesign --force --deep --sign - --identifier io.thonguyen.termer dist/mac-arm64/Termer.app
+npx electron-builder --prepackaged dist/mac-arm64/Termer.app --mac dmg --arm64   # DMG from the signed app
+```
+
+If the project sits in an iCloud-synced folder (Documents, Desktop), codesign fails with "resource
+fork, Finder information, or similar detritus not allowed". Copy the app out first and sign that copy:
+`ditto --noextattr dist/mac-arm64/Termer.app "$TMPDIR/Termer.app"`, then run the last two commands on it.
+
+There is no Apple Developer certificate, so the app is ad-hoc signed and not notarized. That is
+enough on the machine that built it. On another Mac (Apple Silicon only), the first launch is
+blocked: open **System Settings → Privacy & Security** and click **Open Anyway**, or run
+`xattr -dr com.apple.quarantine /Applications/Termer.app`.
+
+App data stays in `~/.agentterm` and the helper stays `agt`. These names are shared with the helpers
+already installed on your hosts.
 
 ## Layout of the code
 
