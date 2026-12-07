@@ -1,0 +1,25 @@
+#!/bin/sh
+# Termer statusline tap: records Claude Code's statusline JSON (rate limits,
+# context, cost, session id) for Termer, then renders the user's own statusline.
+input=$(cat)
+base="$HOME/.agentterm"
+acct=$(basename "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")
+mkdir -p "$base/quota" "$base/sessions"
+# Only snapshots that carry rate limits update the account quota (the first ones in a session don't).
+case "$input" in *'"rate_limits"'*)
+  printf '%s' "$input" > "$base/quota/claude~$acct.json.tmp" && mv "$base/quota/claude~$acct.json.tmp" "$base/quota/claude~$acct.json" ;;
+esac
+if [ -n "$AGENTTERM_PANE" ]; then
+  printf '%s' "$input" > "$base/sessions/$AGENTTERM_PANE.json.tmp" && mv "$base/sessions/$AGENTTERM_PANE.json.tmp" "$base/sessions/$AGENTTERM_PANE.json"
+fi
+orig="$AGENTTERM_ORIG_STATUSLINE"
+[ -z "$orig" ] && [ -f "$base/orig-statusline/$acct" ] && orig=$(cat "$base/orig-statusline/$acct")
+if [ -z "$orig" ] && command -v jq >/dev/null 2>&1; then
+  orig=$(jq -r '.statusLine.command // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null)
+fi
+case "$orig" in *statusline-tap*) orig="" ;; esac
+if [ -n "$orig" ]; then
+  printf '%s' "$input" | sh -c "$orig"
+else
+  printf '%s' "$input" | sed -n 's/.*"display_name" *: *"\([^"]*\)".*/\1/p'
+fi

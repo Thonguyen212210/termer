@@ -1,0 +1,24 @@
+#!/bin/sh
+# SessionStart hook, installed by Termer for Claude Code and agy. Inside a Termer pane it tells the
+# agent that it can open subagents in visible panes. It prints nothing outside Termer, or when Termer
+# already passed the hint on the command line (AGENTTERM_HINTED).
+# Claude Code takes the text as is; with --agy it is wrapped in agy's injectSteps JSON.
+[ -n "$AGENTTERM_PANE" ] && [ -z "$AGENTTERM_HINTED" ] || { [ "$1" = --agy ] && echo '{}'; exit 0; }
+text() {
+cat <<'TERMER_EOF'
+You are running inside Termer, a terminal in which every agent gets its own visible pane.
+When you start subagents, parallel work or a "team", or when the user asks you to open a window,
+pane or agent, do not use your built-in subagent/Task tool, because the user cannot watch it. Instead:
+- `agt spawn --title <short-title> -- "<complete, self-contained task>"` starts a subagent in its own
+  pane next to yours. Add `--profile <id>` to choose the agent (`agt profiles` lists them).
+- `agt list` shows the panes, `agt wait` waits until one finishes or needs input, `agt read <pane>`
+  shows its screen, and `agt send <pane> "<text>"` replies to it.
+- If `agt` is not on PATH, use ~/.agentterm/bin/agt.
+TERMER_EOF
+}
+if [ "$1" = --agy ]; then
+  text | awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); s = s (NR > 1 ? "\\n" : "") $0 }
+    END { printf "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"%s\"}}]}\n", s }'
+else
+  text
+fi

@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' file:; img-src 'self' file: data:" />
+  <title>Termer</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="drag-strip"></div>
+      <section data-sec="projects">
+        <h3><span class="chev">▾</span>Projects <button class="icon" data-action="new-project" title="New project (⇧⌘N)">+</button></h3>
+        <ul id="project-list" class="list"></ul>
+      </section>
+      <section class="grow" data-sec="agents">
+        <h3><span class="chev">▾</span>Agents <span id="agent-counts" class="counts"></span></h3>
+        <ul id="agent-list" class="list agents"></ul>
+      </section>
+      <section data-sec="hosts">
+        <h3><span class="chev">▾</span>Hosts <button class="icon" data-action="add-host" title="Add host">+</button></h3>
+        <ul id="host-list" class="list"></ul>
+      </section>
+      <section data-sec="quota">
+        <h3><span class="chev">▾</span>Quota <button class="icon" data-action="settings" title="Settings &amp; agent profiles">⚙</button></h3>
+        <div id="quota-list"></div>
+      </section>
+      <div id="sidebar-resizer" title="Drag to resize · double-click to hide"></div>
+    </aside>
+    <main>
+      <header id="topbar">
+        <button id="sidebar-toggle" data-action="toggle-sidebar" title="Show/hide sidebar (⌘B)">◧</button>
+        <div id="tabs"></div>
+        <div class="top-actions">
+          <button data-action="new-agent" title="New agent pane (⇧⌘T)">＋ Agent</button>
+          <button data-action="new-pane" title="New pane (⌘T)">＋ Pane</button>
+          <button data-action="layout-menu" id="layout-btn" title="Arrange panes">Layout ▾</button>
+        </div>
+      </header>
+      <div id="workspace"></div>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="popup-root"></div>
+  <div id="toast-root"></div>
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script src="layout.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+#!/bin/sh
+# agt: talk to Termer from inside a pane (works locally and over ssh -R).
+#   agt spawn [--title T] [--profile P] [--cwd DIR] [--] PROMPT...   open a subagent pane
+#   agt status running|idle|input|done|error [NOTE]                   set this pane's badge
+#   agt notify MESSAGE                                                desktop notification
+#   agt list                                                          list panes in this project
+#   agt quota KEY LABEL WINDOW=PCT[@RESET_EPOCH]...                   report quota (any agent)
+#   agt profiles                                                      agents you can spawn (cost notes)
+#   agt read PANE [LINES]                                             screen of another pane
+#   agt send [--raw] PANE TEXT                                        type TEXT (+ Enter) into a pane
+#   agt wait [SECONDS]                                                block until another pane changes
+#   agt log MESSAGE | agt log --show                                  decision log for this project
+#   agt nightmode on|off|status                                       night mode for this pane (+ subagents)
+[ -n "$AGENTTERM_PORT" ] || { echo "agt: not running inside Termer" >&2; exit 1; }
+url="http://127.0.0.1:$AGENTTERM_PORT"
+post() { path=$1; shift
+  curl -fsS -X POST "$url/$path" -H "X-AgentTerm-Token: $AGENTTERM_TOKEN" \
+    --data-urlencode "pane=$AGENTTERM_PANE" "$@"; }
+cmd=$1; [ $# -gt 0 ] && shift
+case "$cmd" in
+  spawn)
+    title=""; profile=""; cwd="$PWD"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --title) title=$2; shift 2 ;;
+        --profile) profile=$2; shift 2 ;;
+        --cwd) cwd=$2; shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+    done
+    post spawn --data-urlencode "title=$title" --data-urlencode "profile=$profile" \
+      --data-urlencode "cwd=$cwd" --data-urlencode "prompt=$*" ;;
+  status) post status --data-urlencode "status=$1" --data-urlencode "note=${2:-}" ;;
+  notify) post notify --data-urlencode "message=$*" ;;
+  list) post list ;;
+  quota)
+    key=$1; label=$2; shift 2; set -- "$@"
+    args=""; for w in "$@"; do args="$args --data-urlencode w=$w"; done
+    # shellcheck disable=SC2086
+    post quota --data-urlencode "key=$key" --data-urlencode "label=$label" $args ;;
+  profiles) post profiles ;;
+  read) post read --data-urlencode "target=$1" --data-urlencode "lines=${2:-40}" ;;
+  send)
+    raw=""; [ "$1" = "--raw" ] && { raw=1; shift; }
+    target=$1; shift
+    post send --data-urlencode "target=$target" --data-urlencode "text=$*" --data-urlencode "raw=$raw" ;;
+  wait) post wait --max-time "$(( ${1:-300} + 15 ))" --data-urlencode "timeout=${1:-300}" ;;
+  log)
+    if [ "$1" = "--show" ]; then post log --data-urlencode "show=1"
+    else post log --data-urlencode "message=$*"; fi ;;
+  nightmode) post nightmode --data-urlencode "mode=${1:-status}" ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+echo

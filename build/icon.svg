@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34343a"/>
+      <stop offset="1" stop-color="#141416"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f1f23"/>
+      <stop offset="1" stop-color="#0d0d0f"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- macOS icon grid: 824px rounded square centered in 1024 -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#body)" filter="url(#shadow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+
+  <!-- terminal window with three panes: one main, two stacked -->
+  <rect x="196" y="226" width="632" height="572" rx="44" fill="url(#screen)" stroke="#4a4a52" stroke-width="5"/>
+  <line x1="566" y1="232" x2="566" y2="792" stroke="#4a4a52" stroke-width="5"/>
+  <line x1="566" y1="512" x2="822" y2="512" stroke="#4a4a52" stroke-width="5"/>
+
+  <!-- prompt in the main pane -->
+  <path d="M262 412 L338 470 L262 528" fill="none" stroke="#e8e8ec" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="368" y="510" width="118" height="32" rx="16" fill="#e8e8ec"/>
+
+  <!-- activity dots: Claude (orange), command (green), night mode (purple) -->
+  <circle cx="694" cy="372" r="34" fill="#d97757"/>
+  <circle cx="694" cy="652" r="34" fill="#34c759"/>
+  <circle cx="486" cy="690" r="24" fill="#8b6fd6"/>
+</svg>

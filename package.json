@@ -1,0 +1,88 @@
+{
+  "name": "termer",
+  "version": "0.1.0",
+  "description": "Terminal for SSH/VPS work and multi-agent monitoring",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "rebuild": "electron-rebuild -f -w node-pty",
+    "postinstall": "electron-rebuild -f -w node-pty",
+    "icon": "electron build/make-icon.js",
+    "dist": "electron-builder --mac dmg --arm64"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/headless": "^6.0.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
+  },
+  "productName": "Termer",
+  "author": "Nguyen Duy Phuc Tho (Yolth Technology)",
+  "build": {
+    "appId": "io.thonguyen.termer",
+    "productName": "Termer",
+    "copyright": "© 2026 Nguyen Duy Phuc Tho, Yolth Technology",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "resources/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/node-pty/**",
+      "resources/**"
+    ],
+    "npmRebuild": true,
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSHumanReadableCopyright": "© 2026 Nguyen Duy Phuc Tho, Yolth Technology"
+      }
+    },
+    "dmg": {
+      "title": "Termer",
+      "icon": "build/icon.icns",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 190
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  }
+}

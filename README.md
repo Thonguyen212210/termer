@@ -1,2 +1,215 @@
-# termer
-Multi-agents Terminal 
+# Termer
+
+A terminal for working on VPSes over SSH and for running several coding agents side by side
+(Claude Code, Antigravity `agy`, any CLI or API agent), with each subagent in its own pane.
+
+```
+npm install      # also rebuilds node-pty for Electron
+npm start
+```
+
+## Build the app
+
+```
+npm run icon     # renders build/icon.svg -> build/icon.png + build/icon.icns
+npm run dist     # dist/mac-arm64/Termer.app + dist/Termer-<version>-arm64.dmg
+codesign --force --deep --sign - --identifier io.thonguyen.termer dist/mac-arm64/Termer.app
+npx electron-builder --prepackaged dist/mac-arm64/Termer.app --mac dmg --arm64   # DMG from the signed app
+```
+
+If the project sits in an iCloud-synced folder (Documents, Desktop), codesign fails with "resource
+fork, Finder information, or similar detritus not allowed". Copy the app out first and sign that copy:
+`ditto --noextattr dist/mac-arm64/Termer.app "$TMPDIR/Termer.app"`, then run the last two commands on it.
+
+There is no Apple Developer certificate, so the app is ad-hoc signed and not notarized. That is
+enough on the machine that built it. On another Mac (Apple Silicon only), the first launch is
+blocked: open **System Settings → Privacy & Security** and click **Open Anyway**, or run
+`xattr -dr com.apple.quarantine /Applications/Termer.app`.
+
+App data stays in `~/.agentterm` and the helper stays `agt`. These names are shared with the helpers
+already installed on your hosts.
+
+## Concepts
+
+- **Project**: a tab with its own default host and directory and its own pane layout. It is saved
+  in `~/.agentterm/state.json` and restored on launch.
+- **Pane**: a local shell, an SSH shell or an agent. Panes are arranged as a split tree you control:
+  split right or down, drag the gutters to resize (double-click a gutter to even it out), and drag
+  a pane's header onto another pane to dock it (edges) or swap the two (center).
+  You can also use the presets: Focus, Grid, Columns and Rows.
+- **Hosts**: read from `~/.ssh/config` (Include is supported). You can also add your own with **+**.
+  SSH reuses one connection per host (ControlMaster), sends keep-alives and reconnects with backoff.
+  With **tmux** enabled on a host (the default), every remote pane runs in `tmux new -A -s at-<pane>`,
+  so agents keep running if the network drops or you quit the app, and they reattach when you return.
+- **Status**: every pane is mirrored in a headless terminal, so status comes from the screen as it
+  is actually displayed:
+  - `working` means output is flowing.
+  - `ready` means the pane is quiet.
+  - `needs input` means a permission, trust, y/n or password prompt is showing.
+  - `exited` and `disconnected` mean the process or the connection ended.
+
+  You get a desktop notification when an agent needs input or finishes a long run.
+
+  The pane border fades softly while something runs: orange for Claude, blue for agy, green for a
+  command. agy typed into a shell, also over ssh, counts as agy. An agy pane started by a Claude
+  agent fades between blue and orange. When an agent needs input, the border blinks yellow: two
+  quick flashes, then a pause.
+- **Appearance**: open **Settings** with ⌘, (or ⚙ next to Quota). Pick the background and text
+  colors, or **Default** to follow the system light/dark theme. Choose one background image and
+  every pane shows it whole behind its own terminal; sliders set its strength and blur. Changes
+  preview live; Cancel puts the old look back. The image is copied into `~/.agentterm` (HEIC wallpapers are converted to JPEG).
+- **Port lights**: three small lights next to each pane's name, like a switch port in a rack.
+  **LNK** is the connection: green when up, blinking amber while it starts, red when ssh dropped,
+  dark once the process exited. **RX** (green) flickers with output from the pane and **TX** (amber)
+  with input to it: your keys, dropped paths, or `agt send` from another agent. A busy pane flickers
+  hard; a quiet one stays dark.
+- **Quit**: hold ⌘Q for a second to quit. While held, a "Hold ⌘Q to Quit" hint shows and the
+  window fades out; let go and it fades back, so a stray ⌘Q doesn't close every pane.
+  Termer ▸ Quit in the menu still quits at once.
+- **Drop files**: drag files from Finder onto a pane to type their paths, shell-escaped, like
+  Terminal.app.
+- **Copy**: select with the mouse and press ⌘C. In TUIs that capture the mouse, such as Claude Code,
+  hold ⌥ while you drag. Copies made inside remote tmux or by Claude Code over SSH reach the Mac
+  clipboard through OSC 52. Termer never lets a remote program read the clipboard.
+
+## Folder sync
+
+Each project can sync one folder on this Mac with one folder on a host. Use this when you write
+code on the Mac and run it on the VPS, or the other way round. Click **⇅** next to the project in
+the sidebar, or open **⋯ → Sync folders…**.
+
+1. Choose the local folder, the host and the remote folder. The remote folder is created if it is missing.
+2. Click one of the two buttons:
+   - **↑ Push to host** copies the Mac folder to the host.
+   - **↓ Pull from host** copies the host folder to the Mac.
+
+   Once sync is set up, **↑** and **↓** also appear on the project row in the sidebar.
+
+How it works:
+
+- It uses `rsync` over the host's shared SSH connection, so only changed files are copied.
+  It prefers Homebrew `rsync` 3.x and otherwise falls back to the macOS `/usr/bin/rsync`.
+- **Skip** lists exclude patterns. The defaults are `.DS_Store`, `node_modules`, `.venv`,
+  `__pycache__` and `.next`.
+- **Never overwrite newer** is on by default. A file that is newer on the receiving side is kept.
+- **Mirror** also deletes files that no longer exist on the source. It first runs a dry run,
+  lists what would be deleted, and waits for you to confirm.
+- The last result shows in the ⇅ tooltip. The config is saved with the project.
+
+## Multi-agent: `agt`
+
+Every pane has `agt` on its PATH (`~/.agentterm/bin/agt`). It talks to the app, including from
+remote panes, through an `ssh -R` tunnel.
+
+```
+agt spawn --title tests -- "Run the test suite and fix failures"   # opens a visible subagent pane
+agt list                                                           # panes in this project + status
+agt status done "all 214 tests pass"                               # badge + note on this pane
+agt notify "deploy finished"
+agt quota my-api "API agent" 5h=42@1767225600 day=10               # report quota from any agent
+```
+
+Claude agents started in Termer are told about `agt` through `--append-system-prompt`.
+Claude that you start yourself in a shell pane learns the same thing through a `SessionStart` hook
+(`~/.agentterm/bin/termer-context`). Termer adds the hook to every Claude account on this Mac, and
+**Install helpers** adds it on a host. agy gets the same hook in `~/.gemini/config/hooks.json`, so an
+agy lead pane can spawn subagents too. The hook prints nothing outside Termer.
+Main agents learn that they can delegate with `agt spawn`. Subagents learn to report back
+with `agt status done`. Spawned subagents open next to their parent or their sibling subagents.
+
+## Teams: `/team <task>`
+
+Installed into every Claude account next to `/nightmode`. The agent you run it in becomes the
+**leader** and does the following:
+
+1. It plans 2 to 5 parallel roles, each owning separate files.
+2. It spawns one teammate per role with `agt spawn`. The teammates open in panes around the leader.
+3. It supervises them with `agt wait`, `agt read` and `agt send`, checks their work and integrates it.
+
+To keep costs down, the leader mixes agents. Each role goes to a profile listed by `agt profiles`:
+hard work goes to Claude, and well-specified mechanical work (boilerplate, tests, docs, research)
+goes to `agy`. The leader reviews everything. Non-Claude teammates get the reporting rules
+prepended to their brief. You can steer the split in the task, for example `/team … use agy for the tests`.
+Each profile's `notes` field (in Settings) tells the leader what that profile is good for.
+
+Combine it with night mode for unattended work: run `/nightmode` first, then `/team …`.
+Outside Termer, the command falls back to Claude's built-in subagents.
+
+## Night mode
+
+Run `/nightmode` in any Claude pane. The command is installed into every Claude account
+(`~/.claude`, `~/.claude-2`, and `~/.claude` on a VPS when you install helpers there).
+You can also click **☾** in an agent pane's header (or **⋯ → Night mode on**); click it again to turn it off.
+
+- The agent decides every **reversible** thing itself and records each choice with `agt log`.
+- It **never** goes through a one-way door alone: deleting data it did not create, production
+  deploys, force pushes, sending anything outside, spending money, or touching secrets.
+  It logs these as `NEEDS APPROVAL` and skips them.
+- A leader keeps its subagents moving with `agt wait`, `agt read <pane>` and `agt send <pane> "…"`.
+  Subagents spawned under a night-mode leader start in night mode too.
+- Panes in night mode have a purple border and a ☾ tag. Every pane, shell or agent, has a ☾ button.
+  While working, the border fades between the agent color and purple; needs input still blinks yellow.
+- To review what happened overnight, open **Night log…** from the project or pane menu.
+  It lists the pending approvals first. `/nightmode off` turns night mode off.
+
+```
+agt read PANE [LINES]        # screen of another pane in this project (id or title)
+agt send PANE "text"         # type text + Enter; agt send --raw PANE enter|esc|up|down|1…
+agt wait [SECONDS]           # block until another pane finishes a turn / needs input / exits
+agt log "message"            # append to the project's night log (agt log --show to read it)
+agt nightmode on|off|status  # flag this pane and its subagents
+```
+
+## Quota
+
+- **Claude Code**: panes are started with a statusline tap (`--settings`). The tap records the
+  statusline JSON (5h and 7d rate limits with reset times, context %, cost and session id) and then
+  runs your own statusline unchanged. Quota appears per account (`~/.claude`, `~/.claude-2`, …)
+  after the first response. Context % and cost appear on each pane's header. The session id is
+  used to `--resume` the pane after a restart.
+- **Remote hosts**: open a host's **⋯** menu and choose **Install helpers**. This installs `agt` and
+  the tap into `~/.agentterm` on the VPS. The app then polls quota over the shared SSH connection.
+- **Other agents** (`agy`, your future API agent): call `agt quota …`, or write
+  `~/.agentterm/quota/<key>.json`:
+  ```json
+  {"label":"API agent","windows":[{"name":"5h","used_percentage":42,"resets_at":1767225600}]}
+  ```
+
+## Agent profiles
+
+Edit them in **Settings** (⚙ next to Quota). Each profile has these fields:
+
+- `command`, `args`, `env` (for example `CLAUDE_CONFIG_DIR`) and `promptFlag`.
+- `kind`: `"claude"` turns on the tap, the hints and resume. `"generic"` runs any CLI.
+
+## Shortcuts
+
+| | |
+|---|---|
+| ⌘T / ⇧⌘T | new pane / new agent |
+| ⌘D / ⇧⌘D | split right / split down (shell in the same host + dir) |
+| ⌘W | close pane |
+| ⌘↩ | zoom pane |
+| ⌘[ ⌘] | previous / next pane |
+| ⇧⌘[ ⇧⌘] | previous / next project |
+| ⌥⌘F / ⌥⌘G | layout: focus / grid |
+| ⌘B | toggle sidebar |
+| ⌘= / ⌘- | font size |
+| ⌘K | clear pane |
+
+## Layout of the code
+
+```
+src/main/main.js      window, menu, IPC, pane lifecycle, agt API handlers
+src/main/commands.js  pane spec -> local/ssh/tmux command line
+src/main/ptys.js      node-pty processes + headless screen for status detection
+src/main/quota.js     quota/session collection (local files + remote polling)
+src/main/control.js   localhost HTTP endpoint used by agt
+src/main/sync.js      project folder sync (rsync over the shared ssh connection)
+src/renderer/         UI (xterm.js), layout.js = split tree
+resources/            agt + statusline-tap (installed to ~/.agentterm/bin)
+```
+
+## Author
+
+Nguyen Duy Phuc Tho · Yolth Technology
