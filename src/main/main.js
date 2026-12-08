@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
@@ -334,8 +334,21 @@ const ops = {
   },
   setSettings(fields) {
     Object.assign(store.get().settings, fields);
+    if ('theme' in fields) {
+      applyTheme(fields.theme);
+      menu();
+    }
   },
+  // Settings shows the theme while it is being picked; Cancel sets the saved one back.
+  previewTheme: (theme) => applyTheme(theme),
 };
+
+// Light or dark by the user's choice, or following macOS ('system'). Chromium's
+// prefers-color-scheme follows nativeTheme, so the whole UI and the terminals switch with it.
+const THEMES = ['system', 'light', 'dark'];
+function applyTheme(theme) {
+  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'system';
+}
 
 // ---- `agt` control API -------------------------------------------------------------------
 
@@ -660,6 +673,18 @@ function menu() {
     {
       label: 'View',
       submenu: [
+        {
+          label: 'Theme',
+          submenu: [['system', 'Same as macOS'], ['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => ({
+            label, type: 'radio', checked: (store.get().settings.theme || 'system') === id,
+            click: () => {
+              ops.setSettings({ theme: id });
+              store.save();
+              broadcastState();
+            },
+          })),
+        },
+        { type: 'separator' },
         { label: 'Bigger Font', accelerator: 'CmdOrCtrl+=', click: cmd('font-up') },
         { label: 'Smaller Font', accelerator: 'CmdOrCtrl+-', click: cmd('font-down') },
         { type: 'separator' },
@@ -734,7 +759,7 @@ function createWindow() {
     height: 920,
     minWidth: 800,
     minHeight: 500,
-    backgroundColor: '#0d1117',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
@@ -751,6 +776,7 @@ function createWindow() {
 app.whenReady().then(async () => {
   installHelpers();
   const s = store.load();
+  applyTheme(s.settings.theme);
   installClaudeCommands();
   s.settings.controlPort ||= 47000 + Math.floor(Math.random() * 2000);
   s.settings.controlToken ||= crypto.randomBytes(16).toString('hex');

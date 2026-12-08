@@ -85,7 +85,9 @@ Open **Settings** with ⌘, (or ⚙ next to Quota).
 
 <img src="docs/settings.png" alt="Settings with the Appearance section" width="420">
 
-- **Background** and **Text** set the terminal colors. **Default** follows the system light/dark theme.
+- **Theme**: **Same as macOS**, **Light** or **Dark**, whatever macOS is set to. Also in
+  **View → Theme**.
+- **Background** and **Text** set the terminal colors. **Default** uses the theme's colors.
 - **Background image**: choose one image and every pane shows it whole behind its own terminal.
   **Image strength** and **Image blur** tune it so the text stays readable.
 - Changes show as you make them; **Cancel** puts the old look back.

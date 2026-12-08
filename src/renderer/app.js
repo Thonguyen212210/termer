@@ -1089,15 +1089,20 @@ function settingsModal() {
       return false;
     }
     api.op('saveProfiles', profiles);
-    api.op('setSettings', { notify: v.notify, fontSize: Number(v.fontSize) || 11, subProfile: v.subProfile, appearance: look });
+    api.op('setSettings', { notify: v.notify, fontSize: Number(v.fontSize) || 11, subProfile: v.subProfile, appearance: look, theme: mode.theme });
     saved = true;
     applyFont(Number(v.fontSize) || 11);
   });
   let saved = false;
   const before = look;
-  box.querySelector('h2').after(appearanceFields());
+  const mode = { theme: st.theme || 'system' };
+  box.querySelector('h2').after(appearanceFields(mode));
   // Changes preview live; Cancel, Esc or clicking outside puts the saved look back.
-  onModalClose = () => !saved && applyLook(before);
+  onModalClose = () => {
+    if (saved) return;
+    applyLook(before);
+    if (mode.theme !== (st.theme || 'system')) api.op('previewTheme', st.theme || 'system');
+  };
   box.querySelector('[data-field=profiles] textarea').style.minHeight = '220px';
   box.append(h('div', { class: 'field' },
     h('label', {}, 'Reporting quota from any agent'),
@@ -1105,9 +1110,12 @@ function settingsModal() {
     h('span', { class: 'hint' }, `Control port ${S.control.port} · helpers in ~/.agentterm/bin`)));
 }
 
-// Color, image, strength and blur controls; every change previews at once.
-function appearanceFields() {
+// Theme, color, image, strength and blur controls; every change previews at once.
+// mode.theme holds the picked theme ('system' | 'light' | 'dark') for Settings to save.
+function appearanceFields(mode) {
   const draft = { ...look };
+  const themes = h('div', { class: 'seg' }, [['system', 'Same as macOS'], ['light', 'Light'], ['dark', 'Dark']].map(([id, label]) =>
+    h('button', { 'data-k': id, onclick: () => { mode.theme = id; api.op('previewTheme', id); sync(); } }, label)));
   const set = (k, v) => {
     if (v == null || v === '') delete draft[k];
     else draft[k] = v;
@@ -1133,6 +1141,8 @@ function appearanceFields() {
   const strength = range('imageOpacity', 5, 100, 35, 'Image strength', '%');
   const blur = range('blur', 0, 20, 0, 'Image blur', 'px');
   function sync() {
+    const theme = baseTheme();
+    for (const b of themes.children) b.classList.toggle('on', b.dataset.k === mode.theme);
     bg.input.value = draft.bg || theme.background;
     fg.input.value = draft.fg || theme.foreground;
     bg.reset.disabled = !draft.bg;
@@ -1145,8 +1155,11 @@ function appearanceFields() {
     }
   }
   sync();
+  // The default swatches follow the theme once it has switched.
+  darkScheme.addEventListener('change', () => el.isConnected && sync());
   const el = h('div', { class: 'field look' },
     h('label', {}, 'Appearance'),
+    h('div', { class: 'look-item' }, h('label', {}, 'Theme'), themes),
     h('div', { class: 'look-grid' }, bg.el, fg.el),
     h('div', { class: 'look-item' }, h('label', {}, 'Background image'), h('div', { class: 'row' }, pick, remove, name)),
     h('div', { class: 'look-grid' }, strength.el, blur.el),
