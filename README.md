@@ -127,6 +127,26 @@ How it works:
   lists what would be deleted, and waits for you to confirm.
 - The last result shows in the ⇅ tooltip. The config is saved with the project.
 
+### Live sync
+
+Click **Start live sync** at the top of the Sync window to keep both folders in sync all the
+time. Each machine keeps a full copy on its own disk, so editing on the Mac and agents working on
+the host are both as fast as local files; only the sync waits on the network. Changes usually reach
+the other side within a second or two.
+
+- It runs [Mutagen](https://mutagen.io) (`brew install mutagen-io/mutagen/mutagen`; the Sync
+  window offers to install it). Termer runs its own Mutagen daemon (`~/.agentterm/mutagen`), which
+  keeps syncing while Termer is closed. The first start installs Mutagen's small agent on the host.
+- Hosts added in Settings work too: Termer gives the daemon an ssh config with their address, user
+  and key (`~/.agentterm/ssh/config`), and it reuses the panes' ssh connections.
+- Git folders (`.git`) are not synced; keep git on one side. **Skip** patterns apply.
+- **⇅** in the sidebar turns green when in sync, amber while syncing or connecting, red on an error
+  or conflict, grey when paused.
+- A file changed on both sides before they synced is a **conflict**: the Sync window lists it with
+  **Keep Mac version** and **Keep host version**.
+- **Sync now** waits until both sides match; **Pause**, **Resume**, **Restart** (to apply changed
+  folders or skip patterns) and **Stop live sync** control it.
+
 ## Multi-agent: `agt`
 
 Every pane has `agt` on its PATH (`~/.agentterm/bin/agt`). It talks to the app, including from

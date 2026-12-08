@@ -592,7 +592,7 @@ function renderProjects() {
       h('span', { class: 'sub' }, `${hostLabel(p.hostId)}${agents.length ? ` · ${busy}/${agents.length}` : ''}`),
       p.sync ? h('button', { class: 'icon sync-quick', title: `Push ${p.sync.localDir} → ${p.sync.hostId}:${p.sync.remoteDir}`, onclick: (e) => { e.stopPropagation(); syncModal(p, 'push'); } }, '↑') : null,
       p.sync ? h('button', { class: 'icon sync-quick', title: `Pull ${p.sync.hostId}:${p.sync.remoteDir} → ${p.sync.localDir}`, onclick: (e) => { e.stopPropagation(); syncModal(p, 'pull'); } }, '↓') : null,
-      h('button', { class: `icon sync ${p.sync ? 'set' : ''} ${S.syncing?.includes(p.id) ? 'running' : ''}`, title: p.sync ? `Sync folders · ${syncSummary(p.sync.last)}` : 'Sync a folder between this Mac and a host…',
+      h('button', { class: `icon sync ${p.sync ? 'set' : ''} ${S.syncing?.includes(p.id) ? 'running' : ''} ${liveState(p)?.cls || ''}`, title: p.sync ? `Sync folders · ${liveState(p) ? `live: ${liveState(p).label}` : syncSummary(p.sync.last)}` : 'Sync a folder between this Mac and a host…',
         onclick: (e) => { e.stopPropagation(); syncModal(p); } }, '⇅'),
       h('button', { class: 'icon more', onclick: (e) => { e.stopPropagation(); projectMenu(e, p); } }, '⋯'));
   }));
@@ -832,12 +832,26 @@ async function nightLogModal(p) {
 // ---- folder sync (rsync between a folder on this Mac and one on a host) --------------------
 
 let syncView = null; // { projectId, append(item) } while a sync modal is open
+let liveView = null; // { projectId, refresh() } while a sync modal is open
 
 function syncSummary(last) {
   if (!last) return 'Never synced.';
   const what = last.direction === 'push' ? 'Pushed' : 'Pulled';
   if (!last.ok) return `${what} ${ago(last.at)}: failed · ${last.error}`;
   return `${what} ${ago(last.at)} · ${last.files} file(s)${last.deletes ? `, ${last.deletes} deleted` : ''}`;
+}
+
+// Live sync state of a project for display: { label, cls }, or null when it is off.
+function liveState(p) {
+  if (!p.sync?.live) return null;
+  const st = S.livesync?.[p.id];
+  if (!st) return { label: 'starting…', cls: 'live busy' };
+  if (st.paused) return { label: 'paused', cls: 'live off' };
+  if (st.error) return { label: `error · ${st.error}`, cls: 'live bad' };
+  if (st.conflicts.length) return { label: `${st.conflicts.length} conflict(s)`, cls: 'live bad' };
+  if (!st.connected) return { label: 'connecting…', cls: 'live busy' };
+  if (st.status === 'watching') return { label: 'in sync', cls: 'live' };
+  return { label: 'syncing…', cls: 'live busy' };
 }
 
 function syncDefaults(p) {
@@ -867,6 +881,8 @@ function syncModal(p, start) {
     field({ name: 'mirror', label: 'Mirror: also delete files that are missing on the source (asks first)', type: 'check', value: cfg.mirror }),
     log,
     buttons);
+  const liveBox = h('div', { class: 'field live-box' });
+  box.querySelector('h2').after(liveBox);
   const localInput = box.querySelector('[name=localDir]');
   const row = h('div', { class: 'row' });
   localInput.replaceWith(row);
@@ -934,6 +950,59 @@ function syncModal(p, start) {
       h('button', { class: 'btn', onclick: idle }, 'Back'),
       h('button', { class: 'btn danger', onclick: () => real(v, dir) }, `Delete ${dels.length} & sync`));
   };
+  // Live sync: keeps both folders in sync continuously in the background (Mutagen).
+  const liveRun = async (label, fn) => {
+    log.textContent = label;
+    const res = await fn();
+    log.textContent = `${label}\n${res.ok ? '✓ Done.' : `✕ ${res.error}`}`;
+    renderLive();
+  };
+  function renderLive() {
+    const cur = S.state.projects.find((x) => x.id === p.id) || p;
+    const st = liveState(cur);
+    const raw = S.livesync?.[p.id];
+    const head = h('label', {}, 'Live sync');
+    if (!S.mutagen) {
+      return liveBox.replaceChildren(head,
+        h('span', { class: 'hint' }, 'Keeps both folders in sync all the time, in the background. It needs Mutagen.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => {
+          closeModal();
+          api.op('createPane', p.id, { kind: 'shell', hostId: null, cwd: S.home, title: 'install mutagen' }).then((pane) =>
+            setTimeout(() => api.write(pane.id, 'brew install mutagen-io/mutagen/mutagen\r'), 1200));
+        } }, 'Install Mutagen (Homebrew)'), h('span', { class: 'hint' }, 'Restart Termer when it is done.')));
+    }
+    if (!st) {
+      return liveBox.replaceChildren(head,
+        h('span', { class: 'hint' }, 'Keep both folders in sync all the time, in the background, also while Termer is closed. Edits show on the other side within a second or two. Git folders are not synced.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => {
+          const v = read();
+          if (!v.localDir || !v.remoteDir || !v.hostId) return (log.textContent = 'Pick a folder on this Mac, a host and a folder on the host.');
+          liveRun(`Starting live sync ${v.localDir} ⇄ ${v.hostId}:${v.remoteDir}… (the first time installs Mutagen's agent on the host)`, () => api.liveSync(p.id));
+        } }, 'Start live sync')));
+    }
+    const conflicts = (raw?.conflicts || []).slice(0, 10).map((c) => h('div', { class: 'conflict' },
+      h('span', { class: 'name', title: 'Changed on both sides' }, c),
+      h('button', { class: 'btn', onclick: () => liveRun(`Keeping the Mac version of ${c}…`, () => api.resolveConflict(p.id, c, 'local')) }, 'Keep Mac version'),
+      h('button', { class: 'btn', onclick: () => liveRun(`Keeping the host version of ${c}…`, () => api.resolveConflict(p.id, c, 'remote')) }, 'Keep host version')));
+    const details = raw?.problems || [];
+    liveBox.replaceChildren(...[head,
+      h('div', { class: `live-status ${st.cls}` }, h('i', { class: 'dot' }), `${cur.sync.localDir} ⇄ ${cur.sync.hostId}:${cur.sync.remoteDir} · ${st.label}`),
+      conflicts.length ? h('div', { class: 'conflicts' }, h('span', { class: 'hint' }, 'Changed on both sides. Pick the copy to keep; the other is replaced.'), ...conflicts) : null,
+      details.length ? h('pre', { class: 'sync-log' }, details.slice(0, 30).join('\n')) : null,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => liveRun('Syncing now…', () => api.liveSyncControl(p.id, 'flush')) }, 'Sync now'),
+        raw?.paused
+          ? h('button', { class: 'btn', onclick: () => liveRun('Resuming…', () => api.liveSyncControl(p.id, 'resume')) }, 'Resume')
+          : h('button', { class: 'btn', onclick: () => liveRun('Pausing…', () => api.liveSyncControl(p.id, 'pause')) }, 'Pause'),
+        h('button', { class: 'btn', title: 'Apply changed folders or skip patterns', onclick: () => {
+          read();
+          liveRun('Restarting live sync…', () => api.liveSync(p.id));
+        } }, 'Restart'),
+        h('button', { class: 'btn danger', onclick: () => liveRun('Stopping live sync…', () => api.liveSyncControl(p.id, 'terminate')) }, 'Stop live sync')),
+    ].filter(Boolean));
+  }
+  liveView = { projectId: p.id, refresh: () => liveBox.isConnected && renderLive() };
+  renderLive();
   if (S.syncing?.includes(p.id)) {
     log.textContent = 'A sync is already running for this project.';
     busy();
@@ -1478,6 +1547,12 @@ api.onStatus((id, status) => {
   renderTabs();
   renderAgents();
   renderProjects();
+});
+
+api.onLiveSync((states) => {
+  S.livesync = states;
+  renderProjects();
+  liveView?.refresh();
 });
 
 api.onQuota((q) => {
