@@ -1,11 +1,13 @@
 #!/bin/sh
 # agt: talk to Termer from inside a pane (works locally and over ssh -R).
-#   agt spawn [--title T] [--profile P] [--cwd DIR] [--] PROMPT...   open a subagent pane
+#   agt spawn [--title T] [--profile P] [--cwd DIR] [--host H] [--worktree] [--] PROMPT...
+#                                                                     open a subagent pane (H: a host from agt hosts)
 #   agt status running|idle|input|done|error [NOTE]                   set this pane's badge
 #   agt notify MESSAGE                                                desktop notification
 #   agt list                                                          list panes in this project
 #   agt quota KEY LABEL WINDOW=PCT[@RESET_EPOCH]...                   report quota (any agent)
 #   agt profiles                                                      agents you can spawn (cost notes)
+#   agt hosts                                                         servers you can run subagents on
 #   agt read PANE [LINES]                                             screen of another pane
 #   agt send [--raw] PANE TEXT                                        type TEXT (+ Enter) into a pane
 #   agt wait [SECONDS]                                                block until another pane changes
@@ -19,18 +21,21 @@ post() { path=$1; shift
 cmd=$1; [ $# -gt 0 ] && shift
 case "$cmd" in
   spawn)
-    title=""; profile=""; cwd="$PWD"
+    title=""; profile=""; cwd="$PWD"; host=""; worktree=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --title) title=$2; shift 2 ;;
         --profile) profile=$2; shift 2 ;;
         --cwd) cwd=$2; shift 2 ;;
+        --host) host=$2; shift 2 ;;
+        --worktree) worktree=1; shift ;;
         --) shift; break ;;
         *) break ;;
       esac
     done
     post spawn --data-urlencode "title=$title" --data-urlencode "profile=$profile" \
-      --data-urlencode "cwd=$cwd" --data-urlencode "prompt=$*" ;;
+      --data-urlencode "cwd=$cwd" --data-urlencode "host=$host" --data-urlencode "worktree=$worktree" \
+      --data-urlencode "prompt=$*" ;;
   status) post status --data-urlencode "status=$1" --data-urlencode "note=${2:-}" ;;
   notify) post notify --data-urlencode "message=$*" ;;
   list) post list ;;
@@ -40,6 +45,7 @@ case "$cmd" in
     # shellcheck disable=SC2086
     post quota --data-urlencode "key=$key" --data-urlencode "label=$label" $args ;;
   profiles) post profiles ;;
+  hosts) post hosts ;;
   read) post read --data-urlencode "target=$1" --data-urlencode "lines=${2:-40}" ;;
   send)
     raw=""; [ "$1" = "--raw" ] && { raw=1; shift; }
@@ -50,6 +56,6 @@ case "$cmd" in
     if [ "$1" = "--show" ]; then post log --data-urlencode "show=1"
     else post log --data-urlencode "message=$*"; fi ;;
   nightmode) post nightmode --data-urlencode "mode=${1:-status}" ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
 echo
