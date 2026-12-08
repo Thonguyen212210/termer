@@ -154,11 +154,31 @@ remote panes, through an `ssh -R` tunnel.
 
 ```
 agt spawn --title tests -- "Run the test suite and fix failures"   # opens a visible subagent pane
+agt spawn --host yolth-vps --title build -- "Run the full build"    # the same, on a server
+agt spawn --worktree --title api -- "Add the /users endpoint"      # own git branch and folder
+agt hosts                                                          # servers + this project's synced folders
 agt list                                                           # panes in this project + status
 agt status done "all 214 tests pass"                               # badge + note on this pane
 agt notify "deploy finished"
 agt quota my-api "API agent" 5h=42@1767225600 day=10               # report quota from any agent
 ```
+
+### Subagents on a server
+
+`--host <name>` (an alias or name from `agt hosts`, or `local`) opens the subagent on that host
+instead. It runs in tmux there, so it keeps working while the Mac sleeps or is offline, and it is
+next to the code: when the parent works inside the project's synced folder (see
+[Live sync](#live-sync)), the subagent starts in the same place in the host's copy, so its edits
+reach the Mac within seconds. Otherwise it starts in the project folder on that host or the host's
+default folder. The host needs the agent CLI installed and **Install helpers** done, so the
+subagent can report back with `agt`; `agt spawn` warns when helpers are missing.
+
+`--worktree` starts the subagent in its own git worktree: a sibling folder
+`<repo>-worktrees/<pane>` on branch `termer/<pane>`, created on its first start. Parallel
+subagents then never edit the same files; the subagent is asked to commit on its branch, and you
+(or the lead) merge the branches. Worktrees are kept after the pane closes; remove them with
+`git worktree remove`. Outside a git repository the subagent runs where it is. Live sync leaves
+`.git` alone, so for worktrees on a server, clone the repository there.
 
 Claude agents started in Termer are told about `agt` through `--append-system-prompt`.
 Claude that you start yourself in a shell pane learns the same thing through a `SessionStart` hook

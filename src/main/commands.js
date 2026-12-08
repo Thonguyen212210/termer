@@ -21,17 +21,34 @@ const MAIN_HINT =
   'agt spawn --title <short-title> -- "<complete, self-contained task prompt>". ' +
   'Run `agt list` to see every pane with its status and note. Subagents report back with `agt status done "<summary>"`. ' +
   'To supervise them: `agt wait` blocks until a subagent finishes a turn or needs input, `agt read <pane>` shows its screen, ' +
-  'and `agt send <pane> "<message>"` types a reply or new instruction into it. (agt lives at ~/.agentterm/bin/agt if it is not on PATH.)';
+  'and `agt send <pane> "<message>"` types a reply or new instruction into it. ' +
+  'To run a subagent on a server instead (it keeps working while this machine sleeps, next to the code there), add --host <name>; `agt hosts` lists the servers and their synced folders. ' +
+  'Add --worktree to give a subagent its own git branch and folder, so parallel subagents never edit the same files. (agt lives at ~/.agentterm/bin/agt if it is not on PATH.)';
 
 const SUB_HINT =
   'You are a subagent running in its own Termer pane, started by an orchestrator agent. ' +
   'When you finish, run the shell command: agt status done "<one-line summary of the result>". ' +
   'If you are blocked and need the user, run: agt status input "<question>".';
 
+const WORKTREE_HINT =
+  ' You work in your own git worktree on a branch of your own (see `git branch --show-current`), so other agents do not touch your files. ' +
+  'Commit your work on that branch when done and name the branch in your `agt status done` summary.';
+
 const NIGHT_SUB_HINT =
   ' NIGHT MODE IS ON (the user is away): decide every reversible choice yourself and log it with `agt log "<decision> — because <reason>"`. ' +
   'Never do one-way doors (deleting data you did not create, production deploys, force pushes, sending anything outside, spending money, touching secrets): ' +
   'log them as `agt log "NEEDS APPROVAL: ..."` and skip them. For questions only your leader can answer, run `agt status input "<question>"` and wait for its message.';
+
+const subHint = (spec) => SUB_HINT + (spec.worktree ? WORKTREE_HINT : '') + (spec.nightmode ? NIGHT_SUB_HINT : '');
+
+// --worktree: start the agent in its own git worktree (a sibling folder "<repo>-worktrees/<pane>"
+// on branch "termer/<pane>"), created on first start and reused after that. Outside a git repo the
+// agent runs where it is.
+const worktreeCd = (spec) =>
+  'if top=$(git rev-parse --show-toplevel 2>/dev/null); then ' +
+  `wt="$(dirname "$top")/$(basename "$top")-worktrees/${spec.id}"; ` +
+  `[ -d "$wt" ] || git -C "$top" worktree add -q -b "termer/${spec.id}" "$wt" >/dev/null 2>&1; ` +
+  '[ -d "$wt" ] && cd "$wt"; fi; ';
 
 function originalStatusline(profile) {
   const dir = (profile.env && profile.env.CLAUDE_CONFIG_DIR) || path.join(paths.home, '.claude');
@@ -53,13 +70,13 @@ function agentCommand(spec, profile, { remote }) {
     // Remote taps only exist once helpers are installed on that host.
     if (!remote || remote.helpers) parts.push('--settings', shq(TAP_SETTINGS));
     // Only panes spawned by another agent are subagents; anything the user opens can delegate.
-    if (profile.hints !== false) parts.push('--append-system-prompt', shq(spec.parentId ? SUB_HINT + (spec.nightmode ? NIGHT_SUB_HINT : '') : MAIN_HINT));
+    if (profile.hints !== false) parts.push('--append-system-prompt', shq(spec.parentId ? subHint(spec) : MAIN_HINT));
     if (spec.sessionId) parts.push('--resume', shq(spec.sessionId));
   }
   let prompt = spec.prompt;
   // Non-Claude agents have no system-prompt flag: put the subagent rules in front of the task.
   if (prompt && profile.kind !== 'claude' && spec.parentId && profile.hints !== false) {
-    prompt = `${SUB_HINT}${spec.nightmode ? NIGHT_SUB_HINT : ''}\n\nYour task:\n${prompt}`;
+    prompt = `${subHint(spec)}\n\nYour task:\n${prompt}`;
   }
   if (prompt && !spec.promptSent) {
     const flag = profile.promptFlag ?? (profile.kind === 'claude' ? '' : profile.command === 'agy' ? '-i' : '');
@@ -129,13 +146,13 @@ function build(spec, ctx) {
     const env = localEnv(paneEnv(spec, profile, { ...ctx, remote: null }));
     const cwd = fs.existsSync(spec.cwd || '') ? spec.cwd : paths.home;
     if (!isAgent) return { file: shell, args: ['-l'], env, cwd };
-    return { file: shell, args: ['-l', '-i', '-c', 'exec ' + agentCommand(spec, profile, { remote: null })], env, cwd };
+    return { file: shell, args: ['-l', '-i', '-c', (spec.worktree ? worktreeCd(spec) : '') + 'exec ' + agentCommand(spec, profile, { remote: null })], env, cwd };
   }
 
   const env = paneEnv(spec, profile, { ...ctx, remote: host });
   env.PATH = '$HOME/.agentterm/bin:$PATH';
   const exports = Object.entries(env).map(([k, v]) => (k === 'PATH' ? `export PATH="${v}"` : `export ${k}=${shq(v)}`)).join('; ');
-  const inner = isAgent ? `exec "$SHELL" -lic ${shq(agentCommand(spec, profile, { remote: host }))}` : 'exec "$SHELL" -l';
+  const inner = isAgent ? `exec "$SHELL" -lic ${shq((spec.worktree ? worktreeCd(spec) : '') + agentCommand(spec, profile, { remote: host }))}` : 'exec "$SHELL" -l';
   let remote = `${exports}; cd ${remoteDir(spec.cwd)} 2>/dev/null; ${inner}`;
   if (host.tmux) {
     const session = `at-${spec.id}`;

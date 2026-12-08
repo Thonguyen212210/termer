@@ -389,8 +389,31 @@ function descendants(project, id) {
 
 const nightlogFile = (projectId) => path.join(paths.nightlog, `${projectId}.md`);
 
+// `agt spawn --host`: a host by alias or name; "local" is this Mac.
+function findHost(name) {
+  const n = String(name).trim().toLowerCase();
+  if (['local', 'localhost', 'mac'].includes(n)) return null;
+  const all = hosts();
+  const host = all.find((h) => h.alias.toLowerCase() === n) || all.find((h) => (h.label || '').toLowerCase() === n);
+  if (!host) throw new Error(`unknown host ${name}; have: local, ${all.map((h) => h.alias).join(', ')}`);
+  return host;
+}
+
+// Folder for a subagent moved to another machine: the same place in the project's synced folder
+// when the parent works inside it, else the project folder there or the host's default folder.
+function dirOn(project, fromHost, dir, toHost) {
+  const cfg = project.sync;
+  const local = cfg?.localDir && path.resolve(cfg.localDir.replace(/^~(?=\/|$)/, paths.home));
+  if (cfg && !fromHost && toHost === cfg.hostId && local && (dir === local || dir.startsWith(local + '/'))) {
+    return path.posix.join(cfg.remoteDir.replace(/\/+$/, ''), path.relative(local, dir).split(path.sep).join('/')) || cfg.remoteDir;
+  }
+  if (cfg && fromHost === cfg.hostId && !toHost) return local;
+  if ((project.hostId || null) === (toHost || null)) return project.cwd;
+  return toHost ? getHost(toHost)?.dir || '~' : paths.home;
+}
+
 const controlHandlers = {
-  spawn({ pane: parentId, title, profile, cwd, prompt }) {
+  spawn({ pane: parentId, title, profile, cwd, prompt, host, worktree }) {
     const { project, pane: parent } = store.findPane(parentId);
     if (!project) throw new Error('unknown pane');
     if (!prompt) throw new Error('agt spawn needs a prompt');
@@ -398,11 +421,32 @@ const controlHandlers = {
     const wanted = profile || store.get().settings.subProfile || parent.profileId || 'claude';
     const prof = profiles.find((p) => p.id === wanted || p.name.toLowerCase() === wanted.toLowerCase());
     if (!prof) throw new Error(`unknown profile ${wanted}; have: ${profiles.map((p) => p.id).join(', ')}`);
+    let hostId = parent.hostId || null;
+    let dir = cwd || parent.cwd;
+    if (host) {
+      hostId = findHost(host)?.alias || null;
+      if (hostId !== (parent.hostId || null)) dir = dirOn(project, parent.hostId || null, dir, hostId);
+    }
     const pane = createPane(project.id, {
-      kind: 'agent', role: 'sub', profileId: prof.id, hostId: parent.hostId, cwd: cwd || parent.cwd, prompt, parentId, title: title || undefined, nightmode: !!parent.nightmode,
+      kind: 'agent', role: 'sub', profileId: prof.id, hostId, cwd: dir, prompt, parentId, title: title || undefined, nightmode: !!parent.nightmode,
+      ...(worktree ? { worktree: true } : {}),
     });
     broadcastState();
-    return `spawned ${pane.id} "${pane.title}"`;
+    const where = hostId ? ` on ${hostId}:${dir}` : '';
+    const warn = hostId && !getHost(hostId)?.helpers ? `\nwarning: helpers are not installed on ${hostId}, so this subagent cannot use agt (report back, spawn). Install them from Termer: Settings > Hosts > Install helpers.` : '';
+    return `spawned ${pane.id} "${pane.title}"${where}${warn}`;
+  },
+  hosts({ pane: id }) {
+    const { project } = store.findPane(id);
+    const live = livesync.states;
+    const rows = [['local', 'this Mac', '', project?.sync?.localDir ? `synced folder ${project.sync.localDir}` : '']];
+    for (const h of hosts()) {
+      const synced = project?.sync?.hostId === h.alias
+        ? `synced folder ${h.alias}:${project.sync.remoteDir} <-> ${project.sync.localDir}${project.sync.live ? ` (live${live[project.id]?.status === 'watching' ? ', in sync' : ''})` : ' (manual push/pull)'}`
+        : '';
+      rows.push([h.alias, h.label && h.label !== h.alias ? h.label : '', h.helpers ? 'agt ok' : 'no agt helpers', [synced, h.notes].filter(Boolean).join(' · ')]);
+    }
+    return rows.map((r) => r.join('\t')).join('\n');
   },
   status({ pane: id, status, note }) {
     const { pane } = store.findPane(id);

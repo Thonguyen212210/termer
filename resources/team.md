@@ -53,6 +53,11 @@ Each brief must be self-contained, because teammates do not see this conversatio
 - how to verify the work (which tests or commands to run)
 - the reporting rule: "When finished run `agt status done \"<one-line result>\"`. If blocked run `agt status input \"<question>\"` and wait for my message."
 
+Long-running or heavy roles (test suites, builds, data jobs) can run on a server: add
+`--host <name>` (`agt hosts` lists the servers; prefer one whose synced folder holds this project).
+When several teammates edit the same repository, add `--worktree` so each works on its own git
+branch; merge their branches when you integrate.
+
 Spawn every teammate before you wait on any of them, so that they all work at the same time.
 
 ## 4. Lead until done
