@@ -13,6 +13,7 @@ const { QuotaService } = require('./quota');
 const { startControl } = require('./control');
 const accounts = require('./accounts');
 const sync = require('./sync');
+const { LiveSync } = require('./livesync');
 
 app.setName('Termer');
 
@@ -109,6 +110,8 @@ function fullState() {
     home: paths.home,
     syncing: sync.running(),
     syncExcludes: sync.DEFAULT_EXCLUDES,
+    livesync: livesync.states,
+    mutagen: livesync.available,
   };
 }
 
@@ -159,6 +162,8 @@ setInterval(() => {
 }, 1000);
 
 quota.on('change', () => send('quota', quota.snapshot()));
+const livesync = new LiveSync();
+livesync.on('change', (states) => send('livesync', states));
 quota.on('session', (paneId, s) => {
   const { pane } = store.findPane(paneId);
   // Only resumable once the transcript exists (i.e. after the first message).
@@ -285,6 +290,7 @@ const ops = {
     const s = store.get();
     const project = s.projects.find((p) => p.id === id);
     if (!project) return;
+    if (project.sync?.live) livesync.control(id, 'terminate');
     for (const pane of [...project.panes]) closePane(pane.id);
     s.projects = s.projects.filter((p) => p.id !== id);
     if (!s.projects.length) ops.createProject({ name: 'default' });
@@ -309,9 +315,11 @@ const ops = {
     const existing = s.hosts.find((h) => h.alias === alias);
     if (existing) Object.assign(existing, fields);
     else s.hosts.push({ alias, ...fields });
+    livesync.updateHosts(hosts());
   },
   removeHost(alias) {
     store.get().hosts = store.get().hosts.filter((h) => h.alias !== alias);
+    livesync.updateHosts(hosts());
   },
   saveProfiles(profiles) {
     store.get().profiles = profiles;
@@ -634,6 +642,49 @@ ipcMain.handle('sync:run', async (_e, projectId, direction, { dryRun = false } =
   return { ...res, items: res.items?.slice(0, 1000) };
 });
 ipcMain.on('sync:cancel', (_e, projectId) => sync.cancel(projectId));
+// Live sync (Mutagen) for a project's sync folders; project.sync.live records that it is on.
+ipcMain.handle('livesync:start', async (_e, projectId) => {
+  const project = store.get().projects.find((p) => p.id === projectId);
+  const cfg = project?.sync;
+  if (!cfg) return { ok: false, error: 'Set up sync for this project first.' };
+  const res = await livesync.start(projectId, getHost(cfg.hostId), cfg, hosts());
+  if (res.ok) {
+    cfg.live = true;
+    store.save();
+    broadcastState();
+  }
+  return res;
+});
+// A conflict (one file changed on both sides) is settled by removing the losing copy; Mutagen then
+// copies the kept one over. Only plain files, only inside the synced folders.
+ipcMain.handle('livesync:resolve', async (_e, projectId, root, keep) => {
+  const cfg = store.get().projects.find((p) => p.id === projectId)?.sync;
+  if (!cfg?.live || !root || root.split('/').includes('..') || root.startsWith('/')) return { ok: false, error: 'bad conflict path' };
+  if (keep === 'remote') {
+    const file = path.join(cfg.localDir.replace(/^~(?=\/|$)/, paths.home), root);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return { ok: false, error: `${root} is not a file on this Mac` };
+    fs.rmSync(file);
+  } else {
+    const dir = cfg.remoteDir.trim().replace(/^~\/?/, '') || '.';
+    const target = `${dir}/${root}`;
+    const res = await new Promise((resolve) => execFile('ssh', [...commands.sshArgs(getHost(cfg.hostId), 0, { tty: false, forward: false }),
+      `cd ~ && [ -f ${commands.shq(target)} ] && rm -f -- ${commands.shq(target)}`], { timeout: 30000 }, (err, _o, e) => resolve({ ok: !err, error: String(e || err?.message || '').trim() })));
+    if (!res.ok) return { ok: false, error: res.error || `${root} is not a file on the host` };
+  }
+  await livesync.control(projectId, 'flush');
+  return { ok: true };
+});
+ipcMain.handle('livesync:control', async (_e, projectId, action) => {
+  if (!['pause', 'resume', 'flush', 'terminate'].includes(action)) return { ok: false, error: `unknown action ${action}` };
+  const res = await livesync.control(projectId, action);
+  const cfg = store.get().projects.find((p) => p.id === projectId)?.sync;
+  if (action === 'terminate' && cfg) {
+    cfg.live = false;
+    store.save();
+    broadcastState();
+  }
+  return res;
+});
 
 // ---- window & menu ----------------------------------------------------------------------
 
@@ -800,6 +851,7 @@ app.whenReady().then(async () => {
   store.save();
   quota.port = control.port;
   quota.start();
+  livesync.watch(hosts(), s.projects.some((p) => p.sync?.live));
   menu();
   createWindow();
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());

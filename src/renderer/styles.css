@@ -397,3 +397,19 @@ body.dragging-pane .drop-zone { display: block; }
 .host-actions .spacer { flex: 1; }
 .host-status { margin: 0 0 8px; }
 .hint.error { color: var(--bad); display: block; margin-bottom: 8px; }
+
+/* Live sync */
+.live-box { border: 1px solid var(--line-soft); border-radius: 6px; padding: 8px 10px; }
+.live-box .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.live-status { display: flex; align-items: center; gap: 6px; color: var(--text); overflow-wrap: anywhere; }
+.live-status .dot { width: 7px; height: 7px; border-radius: 50%; background: #34c759; flex: none; }
+.live-status.busy .dot { background: #ffb000; }
+.live-status.bad .dot { background: var(--bad); }
+.live-status.off .dot { background: var(--faint); }
+.icon.sync.live { color: #34c759; }
+.icon.sync.live.busy { color: #ffb000; }
+.icon.sync.live.bad { color: var(--bad); }
+.icon.sync.live.off { color: var(--faint); }
+.live-box .conflicts { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.live-box .conflict { display: flex; gap: 6px; align-items: center; }
+.live-box .conflict .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Terminal SF Mono', 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--bad); }
