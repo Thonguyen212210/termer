@@ -116,6 +116,8 @@ const findPane = (id) => {
   return {};
 };
 const profileOf = (pane) => S.state.profiles.find((p) => p.id === pane.profileId);
+// Where new panes on a host start: its default folder from Settings ▸ Hosts, else home.
+const hostDir = (alias) => S.hosts.find((x) => x.alias === alias)?.dir || '~';
 const hostLabel = (alias) => (alias ? S.hosts.find((x) => x.alias === alias)?.label || alias : 'local');
 
 function fmtDur(ms) {
@@ -621,7 +623,7 @@ function renderAgents() {
 }
 
 function renderHosts() {
-  const items = S.hosts.map((host) => h('li', { onclick: () => openPaneModal({ kind: 'shell', hostId: host.alias }), oncontextmenu: (e) => hostMenu(e, host), title: [host.user, host.hostname].filter(Boolean).join('@') || host.alias },
+  const items = S.hosts.map((host) => h('li', { onclick: () => openPaneModal({ kind: 'shell', hostId: host.alias }), oncontextmenu: (e) => hostMenu(e, host), title: [[host.user, host.hostname].filter(Boolean).join('@') || host.alias, host.notes].filter(Boolean).join('\n') },
     h('span', { class: 'name' }, host.label || host.alias),
     host.tmux ? h('span', { class: 'badge' }, 'tmux') : null,
     h('span', { class: `badge ${host.helpers ? 'ok' : ''}`, title: host.helpers ? 'Helpers installed: quota + agt spawn work here' : 'Helpers not installed' }, host.helpers ? '✓ agt' : 'no agt'),
@@ -810,6 +812,7 @@ function hostMenu(e, host) {
     { label: 'Open agent here…', run: () => openPaneModal({ kind: 'agent', hostId: host.alias }) },
     { label: 'New project on this host…', run: () => projectModal(null, host.alias) },
     '-',
+    { label: 'Edit host…', run: () => settingsModal({ tab: 'hosts', host: host.alias }) },
     { label: host.tmux ? 'Disable tmux persistence' : 'Enable tmux persistence', run: () => api.op('setHost', host.alias, { tmux: !host.tmux }) },
     { label: host.helpers ? 'Reinstall helpers (quota + agt)' : 'Install helpers (quota + agt)', run: () => installHelpers(host.alias) },
     ...(host.custom ? ['-', { label: 'Remove host', danger: true, run: () => api.op('removeHost', host.alias) }] : []),
@@ -1006,7 +1009,7 @@ function openPaneModal({ kind = 'shell', hostId, role, place } = {}) {
   const p = project();
   const host = hostId !== undefined ? hostId : p.hostId || '';
   const agentProfiles = S.state.profiles.filter((x) => x.kind !== 'shell');
-  const defaultCwd = (host || '') === (p.hostId || '') ? p.cwd : host ? '~' : S.home;
+  const defaultCwd = (host || '') === (p.hostId || '') ? p.cwd : host ? hostDir(host) : S.home;
   let currentKind = kind;
   const seg = h('div', { class: 'seg' },
     h('button', { 'data-k': 'agent' }, 'Agent'),
@@ -1039,7 +1042,7 @@ function openPaneModal({ kind = 'shell', hostId, role, place } = {}) {
     syncKind();
   });
   box.querySelector('[name=hostId]').addEventListener('change', (e) => {
-    box.querySelector('[name=cwd]').value = (e.target.value || '') === (p.hostId || '') ? p.cwd : e.target.value ? '~' : S.home;
+    box.querySelector('[name=cwd]').value = (e.target.value || '') === (p.hostId || '') ? p.cwd : e.target.value ? hostDir(e.target.value) : S.home;
   });
   syncKind();
 }
@@ -1049,28 +1052,19 @@ function projectModal(existing, hostId) {
   formModal(existing ? `Edit ${p.name}` : 'New project', [
     ...(existing ? [] : [{ name: 'name', label: 'Name', placeholder: 'myapp' }]),
     { name: 'hostId', label: 'Default host for new panes', type: 'select', value: existing ? p.hostId || '' : hostId || '', options: hostOptions() },
-    { name: 'cwd', label: 'Directory', value: p.cwd || (hostId ? '~' : S.home), hint: 'Local path, or a path on the host (~ allowed).' },
+    { name: 'cwd', label: 'Directory', value: p.cwd || (hostId ? hostDir(hostId) : S.home), hint: 'Local path, or a path on the host (~ allowed).' },
   ], (v) => {
-    const fields = { hostId: v.hostId || null, cwd: v.cwd || (v.hostId ? '~' : S.home) };
+    const fields = { hostId: v.hostId || null, cwd: v.cwd || (v.hostId ? hostDir(v.hostId) : S.home) };
     if (existing) api.op('updateProject', p.id, fields);
     else api.op('createProject', { name: v.name || 'project', ...fields }).then((np) => switchProject(np.id));
   }, existing ? 'Save' : 'Create');
 }
 
-function addHostModal() {
-  formModal('Add host', [
-    { name: 'alias', label: 'SSH target', placeholder: 'root@203.0.113.10 or an alias', hint: 'Hosts in ~/.ssh/config appear automatically.' },
-    { name: 'port', label: 'Port', placeholder: '22' },
-    { name: 'label', label: 'Label', placeholder: 'prod-1' },
-    { name: 'tmux', label: 'Keep sessions alive with tmux on the host', type: 'check', value: true },
-  ], (v) => {
-    if (!v.alias.trim()) return false;
-    api.op('setHost', v.alias.trim(), { custom: true, port: v.port ? Number(v.port) : undefined, label: v.label || undefined, tmux: v.tmux, helpers: false });
-  }, 'Add');
-}
-
-function settingsModal() {
+// Settings, in tabs. opts.tab opens a tab; opts.host / opts.addHost pick a host on the Hosts tab.
+let settingsTab = 'general';
+function settingsModal(opts = {}) {
   const st = S.state.settings;
+  const hostCtl = hostsPane(opts);
   const box = formModal('Settings', [
     { name: 'notify', label: 'Desktop notifications when an agent needs input or finishes', type: 'check', value: st.notify },
     { name: 'fontSize', label: 'Font size', type: 'number', value: st.fontSize || 11 },
@@ -1086,8 +1080,15 @@ function settingsModal() {
       if (!Array.isArray(profiles) || profiles.some((x) => !x.id || !x.name)) throw new Error('each profile needs id and name');
     } catch (err) {
       box.querySelector('[data-field=profiles] .hint').textContent = `Invalid JSON: ${err.message}`;
+      showTab('agents');
       return false;
     }
+    const hostError = hostCtl.validate();
+    if (hostError) {
+      showTab('hosts');
+      return false;
+    }
+    hostCtl.save();
     api.op('saveProfiles', profiles);
     api.op('setSettings', { notify: v.notify, fontSize: Number(v.fontSize) || 11, subProfile: v.subProfile, appearance: look, theme: mode.theme });
     saved = true;
@@ -1096,7 +1097,7 @@ function settingsModal() {
   let saved = false;
   const before = look;
   const mode = { theme: st.theme || 'system' };
-  box.querySelector('h2').after(appearanceFields(mode));
+  const appearance = appearanceFields(mode);
   // Changes preview live; Cancel, Esc or clicking outside puts the saved look back.
   onModalClose = () => {
     if (saved) return;
@@ -1104,10 +1105,181 @@ function settingsModal() {
     if (mode.theme !== (st.theme || 'system')) api.op('previewTheme', st.theme || 'system');
   };
   box.querySelector('[data-field=profiles] textarea').style.minHeight = '220px';
-  box.append(h('div', { class: 'field' },
+  const quotaHelp = h('div', { class: 'field' },
     h('label', {}, 'Reporting quota from any agent'),
     h('pre', {}, `agt quota my-api "API agent" 5h=42@1767225600 day=10\n# or write ~/.agentterm/quota/<key>.json:\n{"label":"API agent","windows":[{"name":"5h","used_percentage":42,"resets_at":1767225600}]}`),
-    h('span', { class: 'hint' }, `Control port ${S.control.port} · helpers in ~/.agentterm/bin`)));
+    h('span', { class: 'hint' }, `Control port ${S.control.port} · helpers in ~/.agentterm/bin`));
+  const f = (name) => box.querySelector(`[data-field=${name}]`) || box.querySelector(`[name=${name}]`).closest('label');
+  const panels = {
+    general: h('div', {}, f('notify'), f('fontSize')),
+    appearance: h('div', {}, appearance),
+    hosts: h('div', {}, hostCtl.el),
+    agents: h('div', {}, f('subProfile'), f('profiles'), quotaHelp),
+  };
+  const labels = { general: 'General', appearance: 'Appearance', hosts: 'Hosts', agents: 'Agents' };
+  const bar = h('div', { class: 'settings-tabs' }, Object.keys(panels).map((k) => h('button', { 'data-k': k, onclick: () => showTab(k) }, labels[k])));
+  function showTab(k) {
+    settingsTab = k;
+    for (const b of bar.children) b.classList.toggle('on', b.dataset.k === k);
+    for (const [name, el] of Object.entries(panels)) el.hidden = name !== k;
+  }
+  box.classList.add('settings');
+  box.querySelector('h2').after(bar, ...Object.values(panels));
+  showTab(opts.tab || settingsTab);
+}
+
+// ---- hosts tab --------------------------------------------------------------------------
+
+// Hosts from ~/.ssh/config keep their connection there (shown read-only); hosts added here store
+// address, user, port and key in Termer. Label, notes, default folder and tmux work for both.
+// Edits are kept as drafts and written when Settings is saved.
+const HOST_FIELDS = ['label', 'notes', 'dir', 'tmux', 'hostname', 'user', 'port', 'identityFile', 'extraArgs'];
+function hostsPane(opts) {
+  let nextNew = 1;
+  const items = S.hosts.map((host) => {
+    const it = { ...host, key: host.alias };
+    // Older custom hosts kept "user@address" in the alias; show it as address and user.
+    if (it.custom && !it.hostname) {
+      const [user, hostname] = it.alias.includes('@') ? it.alias.split('@') : ['', it.alias];
+      Object.assign(it, { hostname, user: it.user || user });
+    }
+    return it;
+  });
+  const removed = new Set();
+  const addItem = () => {
+    const it = { key: `new-${nextNew++}`, isNew: true, custom: true, tmux: true, label: '', hostname: '', user: 'root', port: '' };
+    items.push(it);
+    select(it.key);
+  };
+  let current = null;
+  const listEl = h('ul', { class: 'host-pick' });
+  const formEl = h('div', { class: 'host-form' });
+  const el = h('div', { class: 'hosts-pane' },
+    h('div', { class: 'host-side' }, listEl, h('button', { class: 'btn', onclick: addItem }, '+ Add host')),
+    formEl);
+  const sub = (it) => (it.custom ? [it.user, it.hostname].filter(Boolean).join('@') : it.hostname || it.alias) + (it.port ? `:${it.port}` : '');
+  function renderList() {
+    listEl.replaceChildren(...items.filter((it) => !removed.has(it.key)).map((it) =>
+      h('li', { class: it.key === current ? 'on' : '', onclick: () => select(it.key) },
+        h('span', { class: 'name' }, it.label || it.alias || it.hostname || 'New host'),
+        h('span', { class: 'sub' }, sub(it) || '—'))));
+    if (!listEl.children.length) listEl.append(h('li', { class: 'empty' }, 'No hosts yet.'));
+  }
+  function input(it, k, attrs = {}) {
+    const type = attrs.type || 'text';
+    const el = type === 'textarea'
+      ? h('textarea', { placeholder: attrs.placeholder || '', rows: 3 }, it[k] || '')
+      : h('input', { type, value: it[k] ?? '', placeholder: attrs.placeholder || '', readonly: attrs.readonly });
+    el.addEventListener('input', () => {
+      it[k] = el.value;
+      it.dirty = true;
+      renderList();
+    });
+    return el;
+  }
+  const row = (label, control, hint) => h('div', { class: 'field' }, h('label', {}, label), control, hint ? h('span', { class: 'hint' }, hint) : null);
+  function select(key) {
+    current = key;
+    renderList();
+    const it = items.find((x) => x.key === key);
+    if (!it) return formEl.replaceChildren(h('div', { class: 'hint' }, 'Pick a host, or add one.'));
+    const keyInput = input(it, 'identityFile', { placeholder: '~/.ssh/id_ed25519 (optional)' });
+    const status = h('pre', { class: 'host-status', hidden: true });
+    const say = (text) => {
+      status.hidden = false;
+      status.textContent = text;
+    };
+    const testBtn = h('button', { class: 'btn', onclick: async () => {
+      say('Connecting…');
+      const res = await api.testHost(hostFields(it, true));
+      say(res.ok ? `Connected: ${res.output}` : `Failed: ${res.output}`);
+    } }, 'Test connection');
+    const helpersBtn = h('button', { class: 'btn', disabled: it.isNew || it.dirty, title: it.isNew || it.dirty ? 'Save Settings first' : '', onclick: async () => {
+      say('Installing helpers over ssh…');
+      const res = await api.installHelpers(it.alias);
+      say(res.output || (res.ok ? 'Done.' : 'Failed.'));
+      if (res.ok) it.helpers = true;
+    } }, it.helpers ? 'Reinstall helpers' : 'Install helpers');
+    const tmux = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: it.tmux !== false, onchange: (e) => { it.tmux = e.target.checked; it.dirty = true; } }), 'Keep sessions alive with tmux on the host');
+    formEl.replaceChildren(...[
+      row('Name', input(it, 'label', { placeholder: it.alias || 'prod-1' })),
+      it.custom
+        ? h('div', { class: 'grid2' },
+            row('Address', input(it, 'hostname', { placeholder: '203.0.113.10 or vps.example.com' })),
+            row('User', input(it, 'user', { placeholder: 'root' })),
+            row('Port', input(it, 'port', { type: 'number', placeholder: '22' })),
+            row('SSH key', h('div', { class: 'row' }, keyInput, h('button', { class: 'btn', onclick: async () => {
+              const file = await api.pickFile('~/.ssh');
+              if (!file) return;
+              keyInput.value = file;
+              keyInput.dispatchEvent(new Event('input'));
+            } }, 'Choose…'))))
+        : h('div', { class: 'grid2 readonly' },
+            row('Alias', h('input', { value: it.alias, readonly: true })),
+            row('Address', h('input', { value: it.hostname || it.alias, readonly: true })),
+            row('User', h('input', { value: it.user || '', readonly: true, placeholder: '(ssh default)' })),
+            row('Port', h('input', { value: it.port || '', readonly: true, placeholder: '22' }))),
+      it.custom ? null : h('div', { class: 'field' }, h('span', { class: 'hint' }, 'From ~/.ssh/config: change the connection there.')),
+      row('Default folder', input(it, 'dir', { placeholder: '~' }), 'New panes and projects on this host start here.'),
+      row('Notes', input(it, 'notes', { type: 'textarea', placeholder: 'Provider, plan, region, what runs here…' })),
+      it.custom ? row('Extra ssh options', input(it, 'extraArgs', { placeholder: '-o StrictHostKeyChecking=accept-new' })) : null,
+      tmux,
+      h('div', { class: 'row host-actions' },
+        testBtn,
+        helpersBtn,
+        h('span', { class: `badge ${it.helpers ? 'ok' : ''}` }, it.helpers ? '✓ agt' : 'no agt'),
+        h('span', { class: 'spacer' }),
+        it.custom ? h('button', { class: 'btn danger', onclick: () => {
+          removed.add(it.key);
+          const next = items.find((x) => !removed.has(x.key));
+          select(next?.key);
+        } }, 'Remove host') : null),
+      status,
+      h('div', { class: 'field' }, h('span', { class: 'hint' }, 'Passwords are never stored. Use an SSH key, or open a shell once and type the password.')),
+    ].filter(Boolean));
+  }
+  // Fields saved on the host; withAlias adds a temporary alias so an unsaved host can be tested.
+  function hostFields(it, withAlias) {
+    const out = {};
+    for (const k of HOST_FIELDS) if (k in it) out[k] = typeof it[k] === 'string' ? it[k].trim() || undefined : it[k];
+    out.port = out.port ? Number(out.port) : undefined;
+    if (!it.custom) for (const k of ['hostname', 'user', 'port', 'identityFile', 'extraArgs']) delete out[k];
+    if (withAlias) Object.assign(out, { alias: it.alias || it.key, custom: it.custom, fromConfig: !it.custom });
+    return out;
+  }
+  const newAlias = (it) => {
+    const base = (it.label || [it.user, it.hostname].filter(Boolean).join('@')).trim().replace(/\s+/g, '-');
+    let alias = base;
+    for (let n = 2; S.hosts.some((x) => x.alias === alias) || items.some((x) => x !== it && x.alias === alias); n++) alias = `${base}-${n}`;
+    return alias;
+  };
+  renderList();
+  if (opts.addHost) addItem();
+  else select(opts.host || items[0]?.key);
+  return {
+    el,
+    validate() {
+      const bad = items.find((it) => !removed.has(it.key) && it.custom && (it.isNew || it.dirty) && !String(it.hostname || '').trim());
+      if (!bad) return null;
+      select(bad.key);
+      formEl.querySelector('input')?.focus();
+      const hint = h('span', { class: 'hint error' }, 'Enter the address (IP or domain) of this host.');
+      formEl.prepend(hint);
+      return 'missing address';
+    },
+    save() {
+      for (const key of removed) {
+        const it = items.find((x) => x.key === key);
+        if (it && !it.isNew) api.op('removeHost', it.alias);
+      }
+      for (const it of items) {
+        if (removed.has(it.key) || !(it.isNew || it.dirty)) continue;
+        const fields = hostFields(it);
+        if (it.isNew) api.op('setHost', newAlias(it), { ...fields, custom: true, helpers: false });
+        else api.op('setHost', it.alias, fields);
+      }
+    },
+  };
 }
 
 // Theme, color, image, strength and blur controls; every change previews at once.
@@ -1180,7 +1352,7 @@ const actions = {
   'new-pane': () => openPaneModal({ kind: 'shell' }),
   'new-agent': () => openPaneModal({ kind: 'agent' }),
   'new-project': () => projectModal(null),
-  'add-host': addHostModal,
+  'add-host': () => settingsModal({ tab: 'hosts', addHost: true }),
   settings: settingsModal,
   'close-pane': () => focused.get(project().id) && closePane(focused.get(project().id)),
   'restart-pane': () => focused.get(project().id) && api.restart(focused.get(project().id)),

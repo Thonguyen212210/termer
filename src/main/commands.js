@@ -96,6 +96,15 @@ function localEnv(extra) {
   return env;
 }
 
+// Hosts added in Settings carry their own address, user and key; ~/.ssh/config hosts (and older
+// custom hosts, whose alias is "user@address") are reached by alias.
+function sshTarget(host) {
+  if (host.fromConfig || !host.hostname) return host.alias;
+  return host.user ? `${host.user}@${host.hostname}` : host.hostname;
+}
+
+const expandHome = (p) => (p.startsWith('~/') ? path.join(paths.home, p.slice(2)) : p);
+
 function sshArgs(host, port, { tty = true, forward = true } = {}) {
   const args = [
     '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3',
@@ -104,8 +113,9 @@ function sshArgs(host, port, { tty = true, forward = true } = {}) {
   if (tty) args.unshift('-t');
   if (forward && host.helpers) args.push('-o', 'ExitOnForwardFailure=no', '-R', `${port}:127.0.0.1:${port}`);
   if (host.port) args.push('-p', String(host.port));
+  if (host.identityFile && !host.fromConfig) args.push('-i', expandHome(host.identityFile), '-o', 'IdentitiesOnly=yes');
   if (host.extraArgs) args.push(...host.extraArgs.split(/\s+/).filter(Boolean));
-  args.push(host.alias);
+  args.push(sshTarget(host));
   return args;
 }
 
@@ -135,4 +145,4 @@ function build(spec, ctx) {
   return { file: 'ssh', args: [...sshArgs(host, ctx.port), remote], env: localEnv({}), cwd: paths.home };
 }
 
-module.exports = { build, sshArgs, shq };
+module.exports = { build, sshArgs, sshTarget, shq };

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const paths = require('./paths');
-const { sshArgs, shq } = require('./commands');
+const { sshArgs, sshTarget, shq } = require('./commands');
 
 const RSYNC = ['/opt/homebrew/bin/rsync', '/usr/local/bin/rsync', '/usr/bin/rsync'].find((f) => fs.existsSync(f)) || 'rsync';
 const DEFAULT_EXCLUDES = ['.DS_Store', 'node_modules', '.venv', '__pycache__', '.next'];
@@ -43,8 +43,8 @@ function run(projectId, host, cfg, direction, { dryRun = false, onLine } = {}) {
     if (cfg.update) args.push('--update');
     for (const x of cfg.excludes || []) if (x.trim()) args.push(`--exclude=${x.trim()}`);
     if (direction === 'push') args.push(`--rsync-path=mkdir -p ${shq(remote)} && rsync`);
-    const src = direction === 'push' ? slash(local) : `${host.alias}:${slash(remote)}`;
-    const dst = direction === 'push' ? `${host.alias}:${slash(remote)}` : slash(local);
+    const src = direction === 'push' ? slash(local) : `${sshTarget(host)}:${slash(remote)}`;
+    const dst = direction === 'push' ? `${sshTarget(host)}:${slash(remote)}` : slash(local);
     args.push(src, dst);
 
     const child = spawn(RSYNC, args, { env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });

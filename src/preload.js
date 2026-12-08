@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('api', {
   copy: (text) => ipcRenderer.send('clipboard:write', text),
   pickFolder: (defaultPath) => ipcRenderer.invoke('dialog:folder', defaultPath),
   pickBackground: () => ipcRenderer.invoke('dialog:background'),
+  pickFile: (defaultPath) => ipcRenderer.invoke('dialog:file', defaultPath),
+  testHost: (host) => ipcRenderer.invoke('host:test', host),
   sync: (projectId, direction, opts) => ipcRenderer.invoke('sync:run', projectId, direction, opts),
   cancelSync: (projectId) => ipcRenderer.send('sync:cancel', projectId),
   onSyncLine: on('sync:line'),
