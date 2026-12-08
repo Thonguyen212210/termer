@@ -580,6 +580,21 @@ ipcMain.on('pty:resize', (_e, id, cols, rows) => ptys.resize(id, cols, rows));
 ipcMain.handle('helpers:install', (_e, alias) => installRemoteHelpers(alias));
 ipcMain.on('open:external', (_e, url) => /^https?:\/\//.test(url) && shell.openExternal(url));
 ipcMain.on('clipboard:write', (_e, text) => typeof text === 'string' && clipboard.writeText(text));
+ipcMain.handle('dialog:file', async (_e, defaultPath) => {
+  const dir = defaultPath?.startsWith('~') ? path.join(paths.home, defaultPath.slice(1)) : defaultPath || paths.home;
+  const res = await dialog.showOpenDialog(win, { properties: ['openFile', 'showHiddenFiles'], defaultPath: dir });
+  return res.canceled ? null : res.filePaths[0].replace(paths.home + '/', '~/');
+});
+// Settings ▸ Hosts "Test connection": one non-interactive ssh round trip with the host as edited
+// (saved or not). BatchMode fails fast instead of waiting for a password.
+ipcMain.handle('host:test', (_e, host) => new Promise((resolve) => {
+  const args = commands.sshArgs({ tmux: false, ...host, helpers: false }, 0, { tty: false, forward: false });
+  args.splice(-1, 0, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8');
+  execFile('ssh', [...args, 'echo "$(whoami)@$(hostname) · $(uname -sr)"'], { timeout: 15000 }, (err, stdout, stderr) => {
+    const lines = (err ? stderr || err.message : stdout).trim().split('\n').filter(Boolean);
+    resolve({ ok: !err, output: lines.slice(-2).join('\n') || (err ? 'ssh failed' : 'ok') });
+  });
+}));
 ipcMain.handle('dialog:folder', async (_e, defaultPath) => {
   const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: defaultPath || paths.home });
   return res.canceled ? null : res.filePaths[0];

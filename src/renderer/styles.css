@@ -371,3 +371,29 @@ body.dragging-pane .drop-zone { display: block; }
 .look input[type='range'] { padding: 0; border: none; background: none; accent-color: var(--muted); }
 .look-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .btn:disabled { opacity: 0.45; }
+
+/* Settings tabs */
+.modal.settings { width: 720px; min-height: min(600px, 80vh); display: flex; flex-direction: column; }
+.modal.settings .buttons { margin-top: auto; padding-top: 8px; }
+.settings-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-soft); margin: -4px 0 14px; }
+.settings-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 5px 10px; color: var(--muted); font: inherit; margin-bottom: -1px; }
+.settings-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
+
+/* Settings ▸ Hosts */
+.hosts-pane { display: grid; grid-template-columns: 200px 1fr; gap: 16px; min-height: 380px; }
+.host-side { display: flex; flex-direction: column; gap: 8px; }
+.host-pick { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line-soft); border-radius: 6px; flex: 1; overflow: auto; max-height: 420px; }
+.host-pick li { display: flex; flex-direction: column; padding: 5px 7px; border-radius: 4px; cursor: default; }
+.host-pick li:hover { background: var(--hover); }
+.host-pick li.on { background: var(--selected); }
+.host-pick li .name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.host-pick li .sub { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.host-pick li.empty { color: var(--faint); }
+.host-form { min-width: 0; }
+.host-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+.host-form .grid2.readonly input { color: var(--muted); }
+.host-form textarea { min-height: 56px; font-family: inherit; font-size: 12px; }
+.host-actions { display: flex; gap: 6px; align-items: center; margin: 10px 0 6px; }
+.host-actions .spacer { flex: 1; }
+.host-status { margin: 0 0 8px; }
+.hint.error { color: var(--bad); display: block; margin-bottom: 8px; }

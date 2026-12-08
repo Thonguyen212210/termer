@@ -48,7 +48,16 @@ npm start
   split right or down, drag the gutters to resize (double-click a gutter to even it out), and drag
   a pane's header onto another pane to dock it (edges) or swap the two (center).
   You can also use the presets: Focus, Grid, Columns and Rows.
-- **Hosts**: read from `~/.ssh/config` (Include is supported). You can also add your own with **+**.
+- **Hosts**: read from `~/.ssh/config` (Include is supported). Manage them in **Settings → Hosts**
+  (⌘,, the **+** next to Hosts, or **Edit host…** in a host's menu):
+  - Add a VPS with its address, user, port and SSH key; no `~/.ssh/config` entry needed.
+    Passwords are never stored.
+  - Give any host a name, notes (provider, plan, what runs there) and a default folder that new
+    panes and projects on it start in. Notes show when you hover the host in the sidebar.
+  - **Test connection** tries one ssh round trip without prompting; **Install helpers** sets up
+    `agt` and quota on the host.
+
+  Hosts from `~/.ssh/config` keep their connection details there; Settings shows them read-only.
   SSH reuses one connection per host (ControlMaster), sends keep-alives and reconnects with backoff.
   With **tmux** enabled on a host (the default), every remote pane runs in `tmux new -A -s at-<pane>`,
   so agents keep running if the network drops or you quit the app, and they reattach when you return.
